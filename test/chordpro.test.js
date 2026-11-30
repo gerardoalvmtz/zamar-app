@@ -63,3 +63,20 @@ test('los acordes marcados con * (Songbook Pro) también se transponen', () => {
   const lines = chordSheetLines('sea si[Bb]empr[*Bb/A]e lo pr[Gm]imero', 1);
   assert.equal(lines[0].text, '      B   B/A#   G#m');
 });
+
+test('renderChordSheet en grados: en línea y líneas de acordes, con el nombre para el diagrama', async () => {
+  const { renderChordSheet } = await import('../js/chordpro.js');
+  const { parseKey } = await import('../js/music.js');
+  const inline = renderChordSheet('[G]Santo es el [D/F#]Señor', 0, false, { degrees: parseKey('G') });
+  assert.match(inline, /data-gchord="G">I</);
+  assert.match(inline, /data-gchord="D\/F#">V\/7</);
+  // Transpuesta a La: los grados no cambian, los nombres sí.
+  const up = renderChordSheet('[G]Santo [Em]es', 2, false, { degrees: parseKey('A') });
+  assert.match(up, /data-gchord="A">I</);
+  assert.match(up, /data-gchord="F#m">vi</);
+  const line = renderChordSheet('G      Em     C\nSanto es el Señor', 0, false, { degrees: parseKey('G') });
+  assert.match(line, /data-gchord="Em">vi</);
+  assert.match(line, /data-gchord="C">IV</);
+  // Sin grados queda como siempre.
+  assert.match(renderChordSheet('[G]Hola'), /<span class="chord">G<\/span>/);
+});

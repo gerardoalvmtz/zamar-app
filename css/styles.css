@@ -915,6 +915,7 @@ details.gtr[open] > summary { color: var(--text); }
 .colorsel { margin: 0 0 12px; }
 .colorsel .basesel { max-width: 340px; }
 .colorsel .hint { margin: 6px 0 0; }
+.colorsel .degsel { margin-top: 8px; }
 
 /* ---------- capo para guitarra ---------- */
 .capo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }

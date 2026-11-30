@@ -1,6 +1,6 @@
 // Hojas de acordes en formato ChordPro (.cho, el que exporta Songbook Pro) o texto con
 // líneas de acordes encima de la letra. Dibuja, transpone, y saca la letra o los tabs.
-import { isChord, isChordLine, transposeChord, transposeChordLine, parseKey } from './music.js';
+import { isChord, isChordLine, transposeChord, transposeChordLine, mapChordLine, chordDegree, parseKey } from './music.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -45,8 +45,15 @@ function transposeInline(line, shift, flats) {
   });
 }
 
-/** Dibuja la hoja de acordes como HTML, transpuesta `shift` semitonos. */
-export function renderChordSheet(text, shift = 0, flats = false) {
+/**
+ * Dibuja la hoja de acordes como HTML, transpuesta `shift` semitonos. Con `degrees` (un tono)
+ * cada acorde se escribe como grado de ese tono (I, vi7, V/7…); el nombre real queda en
+ * data-gchord para que al tocarlo se vea su diagrama.
+ */
+export function renderChordSheet(text, shift = 0, flats = false, { degrees = null } = {}) {
+  const label = (name) => (degrees ? chordDegree(name, degrees) : name);
+  const chordSpan = (cls, name) =>
+    degrees ? `<span class="${cls} deg" data-gchord="${esc(name)}">${esc(label(name))}</span>` : `<span class="${cls}">${esc(name)}</span>`;
   const out = [];
   let inTab = false;
   let inSection = false;
@@ -86,7 +93,7 @@ export function renderChordSheet(text, shift = 0, flats = false) {
           const parts = tok.split(/\[([^\]]+)\]/);
           let word = esc(parts[0]);
           for (let i = 1; i < parts.length; i += 2) {
-            word += `<span class="cp"><span class="chord">${esc(parts[i])}</span><span>${esc(parts[i + 1]) || ' '}</span></span>`;
+            word += `<span class="cp">${chordSpan('chord', parts[i])}<span>${esc(parts[i + 1]) || ' '}</span></span>`;
           }
           return `<span class="w">${word}</span>`;
         })
@@ -94,11 +101,19 @@ export function renderChordSheet(text, shift = 0, flats = false) {
       out.push(`<span class="cpline">${html}</span>`);
     } else if (isChordLine(raw)) {
       // Cada acorde en su propio <span class="ch"> para poder tocarlo y ver su diagrama.
-      const line = transposeChordLine(raw, shift, flats)
+      // En grados, la línea se reescribe (cuidando la alineación) y cada grado se empareja
+      // con su acorde por posición: ambas líneas tienen las mismas palabras.
+      const names = transposeChordLine(raw, shift, flats);
+      const nameToks = names.split(/\s+/).filter(Boolean);
+      const shown = degrees ? mapChordLine(names, label) : names;
+      let k = 0;
+      const line = shown
         .split(/(\s+)/)
         .map((tok) => {
+          if (!tok || /^\s+$/.test(tok)) return esc(tok);
+          const name = (nameToks[k++] || '').replace(/^\(|\)$/g, '');
           const bare = tok.replace(/^\(|\)$/g, '');
-          return bare && isChord(bare) ? esc(tok).replace(esc(bare), `<span class="ch">${esc(bare)}</span>`) : esc(tok);
+          return bare && isChord(name) ? esc(tok).replace(esc(bare), chordSpan('ch', name)) : esc(tok);
         })
         .join('');
       out.push(`<span class="chord">${line}</span>`);

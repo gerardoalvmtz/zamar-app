@@ -26,7 +26,7 @@ import { setupAgenda } from './agenda.js';
 import { setupRehearsals } from './rehearsals.js';
 import { bridges, bridgeHtml, tempoTip, CLOSENESS } from './bridges.js';
 import { playProgression, stopPlaying } from './progressions.js';
-import { stageButton, stageBar, wireStage, setupStage, stageNavigate } from './stage.js';
+import { stageButton, stageBar, wireStage, setupStage, stageNavigate, stageOn } from './stage.js';
 import { partsHtml, INSTRUMENTS } from './parts.js';
 import { bestCapo, shapeKey, capoLabel, MAX_CAPO } from './capo.js';
 import { setlistImage, setlistPdf, chordsPdf, shareFile, qrCanvas, qrPoster, fileName } from './setshare.js';
@@ -98,16 +98,26 @@ async function fetchSheet(gid) {
   }
 }
 
-async function loadSongs({ quiet = false } = {}) {
+/** Huella de lo que trajo la hoja, para no repintar (ni mover la pantalla) si nada cambió. */
+let dataSig = '';
+
+async function loadSongs({ quiet = false, poll = false } = {}) {
   try {
     const [rows, textRows] = await Promise.all([
       fetchSheet(),
       fetchSheet(LYRICS_GID).catch(() => null), // la pestaña de letras es opcional
     ]);
-    state.songs = attachTexts(rowsToSongs(rows), rowsToTexts(textRows));
-    state.source = 'live';
+    const sig = JSON.stringify([rows, textRows]);
+    const wasLive = state.source === 'live' || state.source === 'refreshing';
     state.updatedAt = new Date();
     store.set(CACHE_KEY, { rows, textRows, at: state.updatedAt.toISOString() });
+    if (quiet && wasLive && sig === dataSig) {
+      state.source = 'live';
+      return; // la copia que se ve ya es la de la hoja
+    }
+    dataSig = sig;
+    state.songs = attachTexts(rowsToSongs(rows), rowsToTexts(textRows));
+    state.source = 'live';
   } catch (err) {
     console.warn('No se pudo leer la hoja:', err);
     if (state.source === 'refreshing') state.source = 'cache'; // ya se ve la copia: solo falta avisar
@@ -122,6 +132,9 @@ async function loadSongs({ quiet = false } = {}) {
   // Una recarga en segundo plano no debe borrar un formulario, una grabación ni lo que se está escribiendo.
   if (quiet && /^#\/(comp(\/|$)|agenda\/|editar|nueva|importar)/.test(location.hash)) return;
   if (quiet && isTyping()) return;
+  // La revisión de cada minuto no repinta una canción abierta (cortaría Spotify o el piano):
+  // el cambio se ve al moverse de pantalla.
+  if (poll && /^#\/(c\/|set\/[^/]+\/\d+$|agenda\/)/.test(location.hash)) return;
   render();
 }
 
@@ -130,6 +143,7 @@ function fromCache() {
   const cached = store.get(CACHE_KEY);
   if (!cached?.rows) return false;
   state.songs = attachTexts(rowsToSongs(cached.rows), rowsToTexts(cached.textRows));
+  dataSig = JSON.stringify([cached.rows, cached.textRows ?? null]);
   state.source = 'cache';
   state.updatedAt = new Date(cached.at);
   return true;
@@ -1439,16 +1453,68 @@ app.addEventListener('click', async (e) => {
   }
 });
 
-// Al volver a la app, trae los cambios de la hoja sin molestar.
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
-    loadSongs({ quiet: true });
-    syncSets();
-  }
-});
+// ---------- mantenerse al día ----------
+// Datos: al volver a la app, al recuperar internet y cada minuto mientras está abierta se lee
+// la hoja otra vez. Solo se repinta si algo cambió, así no se mueve lo que uno está viendo.
+const POLL_MS = 60 * 1000;
+let lastCheck = 0;
+function refreshAll({ poll = false } = {}) {
+  if (document.visibilityState !== 'visible') return;
+  lastCheck = Date.now();
+  loadSongs({ quiet: true, poll });
+  syncSets();
+  checkAppUpdate();
+}
+document.addEventListener('visibilitychange', () => refreshAll());
+window.addEventListener('online', () => refreshAll());
+// iPhone a veces "reabre" la app desde la memoria sin avisar que volvió a estar visible.
+window.addEventListener('pageshow', (e) => e.persisted && refreshAll());
+window.addEventListener('focus', () => Date.now() - lastCheck > 15000 && refreshAll());
+setInterval(() => {
+  // En modo escenario no se toca nada: los cambios llegan al salir.
+  if (stageOn()) return;
+  refreshAll({ poll: true });
+}, POLL_MS);
 
+// Código: cuando se publica una versión nueva (sube VERSION en sw.js), el teléfono la descarga
+// en segundo plano y la app se recarga sola si no se está escribiendo ni tocando; si no, avisa.
+const openedAt = Date.now();
+let swReg = null;
+function checkAppUpdate() {
+  swReg?.update().catch(() => {});
+}
+function safeToReload() {
+  if (Date.now() - openedAt < 8000) return true; // recién abierta: casi no se nota
+  if (isTyping() || stageOn()) return false;
+  return !/^#\/(comp(\/|$)|agenda\/|editar|nueva|importar)/.test(location.hash);
+}
+function showUpdateBar() {
+  if (document.getElementById('update-bar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'update-bar';
+  bar.className = 'update-bar';
+  bar.innerHTML = 'Hay una versión nueva de la app. <button class="link">Actualizar</button>';
+  bar.querySelector('button').onclick = () => location.reload();
+  document.body.append(bar);
+}
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err));
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // La primera instalación no es una actualización: no hay nada viejo que reemplazar.
+    if (!hadController || reloading) return;
+    if (safeToReload()) {
+      reloading = true;
+      location.reload();
+    } else showUpdateBar();
+  });
+  navigator.serviceWorker
+    .register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      swReg = reg;
+      checkAppUpdate();
+    })
+    .catch((err) => console.warn('Service worker:', err));
 }
 
 // Abre al instante con la última copia guardada y trae la hoja en segundo plano

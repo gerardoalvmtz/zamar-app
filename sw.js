@@ -1,6 +1,8 @@
 // Guarda la app en el teléfono para que abra sin internet.
 // Los datos de la hoja los maneja app.js (siempre intenta la versión en vivo primero).
-const VERSION = 'zamar-v45';
+// Al subir VERSION, la app abierta lo detecta en segundos (app.js pide revisar sw.js al abrir
+// y al volver a la app), descarga la versión nueva y se recarga sola.
+const VERSION = 'zamar-v46';
 const SHELL = [
   './',
   'index.html',
@@ -42,7 +44,14 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' salta la caché del navegador (GitHub Pages la deja 10 min), así la versión
+  // nueva no se arma con archivos viejos.
+  e.waitUntil(
+    caches
+      .open(VERSION)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -54,14 +63,15 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Archivos de la app: responde con la copia guardada y la renueva en segundo plano.
+// Archivos de la app: responde con la copia guardada y la renueva en segundo plano
+// (preguntando al servidor si cambió, sin fiarse de la caché del navegador).
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
     caches.open(VERSION).then(async (cache) => {
       const cached = await cache.match(e.request, { ignoreSearch: true });
-      const fresh = fetch(e.request)
+      const fresh = fetch(e.request, { cache: 'no-cache' })
         .then((res) => {
           if (res.ok) cache.put(e.request, res.clone());
           return res;

@@ -166,3 +166,8 @@ npm test    # pruebas de transposición, lectura de la hoja y sugerencias
 ```
 
 Cada vez que cambien archivos de la app, sube `VERSION` en `sw.js` para que los teléfonos descarguen la versión nueva.
+
+Cómo se mantiene al día:
+
+- **Datos de la hoja** (canciones, letras, acordes): la app los vuelve a leer al abrirse, al volver a ella, al recuperar internet y cada minuto mientras está abierta. Solo repinta si algo cambió; una canción abierta o el modo escenario no se tocan, el cambio se ve al moverse de pantalla.
+- **Código de la app**: al abrir y al volver, la app pregunta si hay un `sw.js` nuevo. Si lo hay, descarga la versión completa (sin usar la caché de 10 min de GitHub Pages) y se recarga sola; si la persona está escribiendo o en modo escenario, sale un aviso "Hay una versión nueva · Actualizar".

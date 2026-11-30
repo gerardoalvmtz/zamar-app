@@ -516,6 +516,10 @@ function renderSong(id, ctx = null, came = null) {
   const shapes = capo && key ? shapeKey(key, capo) : key;
   const sheetShift = chordShift - capo;
   const sheetFlats = capo ? useFlats(shapes) : flats;
+  // Grados (I, vi, V/7…): relativos al tono de las formas que se ven en la hoja (con capo,
+  // el de las formas), así que no cambian al transponer. Se recuerda para todas las canciones.
+  const degrees = Boolean(song.chords && written && store.get('zamar:degrees', false));
+  const degreeKey = degrees ? transposeKey(written, sheetShift) : null;
   const songChords = view === 'acordes' && song.chords ? chordsInSheet(sheetText, { shift: sheetShift, flats: sheetFlats, unique: true }) : [];
   const suggestedCapo = view === 'acordes' && song.chords ? bestCapo(chordsInSheet(sheetText, { shift: chordShift, flats }), key).capo : 0;
   const capoBox =
@@ -556,9 +560,14 @@ function renderSong(id, ctx = null, came = null) {
                  <button data-color="0" aria-selected="${!colored}">Originales</button>
                  <button data-color="1" aria-selected="${colored}">🎨 Con color</button>
                </div>
-               ${colored ? '<p class="hint">Con color: el I con novena (add9), el IV con séptima mayor, el V suspendido y los menores con séptima. Solo se ve así en este teléfono; la hoja no cambia.</p>' : ''}</div>`
+               ${colored ? '<p class="hint">Con color: el I con novena (add9), el IV con séptima mayor, el V suspendido y los menores con séptima. Solo se ve así en este teléfono; la hoja no cambia.</p>' : ''}
+               <div class="basesel seg degsel" role="tablist" aria-label="Cómo ver los acordes">
+                 <button data-degrees="0" aria-selected="${!degrees}">Nombres (G, Em…)</button>
+                 <button data-degrees="1" aria-selected="${degrees}">Grados (I, vi…)</button>
+               </div>
+               ${degrees ? `<p class="hint">Grados en <strong>${esc(keyName(degreeKey))}</strong>${capo ? ' (las formas con capo)' : ''}: mayúscula = mayor, minúscula = menor. V/7 = el V con la 7ª en el bajo. Toca un grado para ver su acorde.</p>` : ''}</div>`
             : ''
-        }${capoBox}${guitar}<div class="sheet">${renderChordSheet(sheetText, sheetShift, sheetFlats)}</div>
+        }${capoBox}${guitar}<div class="sheet">${renderChordSheet(sheetText, sheetShift, sheetFlats, { degrees: degreeKey })}</div>
          <div class="row sheettools offstage"><button data-action="chordspdf">📄 PDF de acordes${key ? ` en ${esc(keyName(key))}` : ''}</button></div>
          <p class="hint" id="pdfmsg"></p>`
       : '<p class="hint">Aún no hay hoja de acordes para esta canción.</p>',
@@ -763,6 +772,12 @@ function renderSong(id, ctx = null, came = null) {
   app.querySelectorAll('[data-color]').forEach((b) =>
     b.addEventListener('click', () => {
       store.set(`zamar:color:${song.id}`, b.dataset.color === '1');
+      rerender();
+    }),
+  );
+  app.querySelectorAll('[data-degrees]').forEach((b) =>
+    b.addEventListener('click', () => {
+      store.set('zamar:degrees', b.dataset.degrees === '1');
       rerender();
     }),
   );

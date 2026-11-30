@@ -102,6 +102,11 @@ export function isChordLine(line) {
 
 /** Transpone una línea de acordes intentando conservar la alineación con la letra de abajo. */
 export function transposeChordLine(line, semitones, flats) {
+  return mapChordLine(line, (c) => transposeChord(c, semitones, flats));
+}
+
+/** Cambia cada acorde de una línea de acordes con `fn`, conservando la alineación. */
+export function mapChordLine(line, fn) {
   let out = '';
   let debt = 0; // caracteres que el acorde nuevo ocupó de más
   for (const part of line.split(/(\s+)/)) {
@@ -113,7 +118,7 @@ export function transposeChordLine(line, semitones, flats) {
       continue;
     }
     const bare = part.replace(/^\(|\)$/g, '');
-    const next = isChord(bare) ? part.replace(bare, transposeChord(bare, semitones, flats)) : part;
+    const next = isChord(bare) ? part.replace(bare, fn(bare)) : part;
     debt += next.length - part.length;
     if (debt < 0) {
       out += next + ' '.repeat(-debt);
@@ -142,6 +147,59 @@ export function transposeText(text, semitones, flats) {
       return isChordLine(line) ? transposeChordLine(line, semitones, flats) : line;
     })
     .join('\n');
+}
+
+// Grados: cada distancia en semitonos desde la tónica → [grado 0-6, alteración].
+// Como en las progresiones de la app, en tono menor se cuenta sobre la escala menor natural
+// (i, ii°, III, iv, v, VI, VII) y en mayor sobre la mayor (I, ii, iii, IV, V, vi, vii°).
+const DEGREE_MAJOR = [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [3, 1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]];
+const DEGREE_MINOR = [[0, 0], [1, -1], [1, 0], [2, 0], [2, 1], [3, 0], [3, 1], [4, 0], [5, 0], [5, 1], [6, 0], [6, 1]];
+const ROMAN_UP = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+// b y # (no ♭ ♯): en la letra monoespaciada de la hoja se leen mejor.
+const ACC = { '-1': 'b', 0: '', 1: '#' };
+
+function degreeOf(pc, key) {
+  const [n, acc] = (key.minor ? DEGREE_MINOR : DEGREE_MAJOR)[(((pc - key.pc) % 12) + 12) % 12];
+  return { n, acc: ACC[acc] };
+}
+
+/**
+ * Un acorde escrito como grado del tono `key`: en Sol, G → I, Em7 → vi7, D/F# → V/7,
+ * Bb → bIII, F#m7b5 → viiø7. Mayúsculas los mayores, minúsculas los menores; el bajo
+ * después de la diagonal va como número de la escala (I/3 = el I con la tercera en el bajo).
+ */
+export function chordDegree(chord, key) {
+  const m = String(chord).match(CHORD_RE);
+  if (!m || !QUALITY_RE.test(m[3]) || !key) return chord;
+  const root = degreeOf(LETTER_PC[m[1]] + accidentalOffset(m[2]), key);
+  let q = m[3];
+  let minor = false;
+  let mark = '';
+  let x;
+  if (/^(maj|M)/.test(q)) {
+    // Cmaj7, CM7: mayor con séptima mayor.
+  } else if ((x = q.match(/^(m7b5|m7\(b5\)|min7b5|ø7?)/))) {
+    minor = true;
+    mark = 'ø7';
+    q = q.slice(x[0].length);
+  } else if ((x = q.match(/^(dim|°|º)/))) {
+    minor = true;
+    mark = '°';
+    q = q.slice(x[0].length);
+  } else if ((x = q.match(/^(min|m|-)/))) {
+    minor = true;
+    q = q.slice(x[0].length);
+  } else if ((x = q.match(/^(aug|\+)/))) {
+    mark = '+';
+    q = q.slice(x[0].length);
+  }
+  const numeral = ROMAN_UP[root.n];
+  let out = root.acc + (minor ? numeral.toLowerCase() : numeral) + mark + q;
+  if (m[4]) {
+    const bass = degreeOf(LETTER_PC[m[4]] + accidentalOffset(m[5]), key);
+    out += '/' + bass.acc + (bass.n + 1);
+  }
+  return out;
 }
 
 /**

@@ -2,7 +2,7 @@
 // Los datos de la hoja los maneja app.js (siempre intenta la versión en vivo primero).
 // Al subir VERSION, la app abierta lo detecta en segundos (app.js pide revisar sw.js al abrir
 // y al volver a la app), descarga la versión nueva y se recarga sola.
-const VERSION = 'zamar-v46';
+const VERSION = 'zamar-v47';
 const SHELL = [
   './',
   'index.html',
